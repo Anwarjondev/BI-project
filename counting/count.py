@@ -98,10 +98,12 @@ class args:
     name = "kech"
     yolo_model = Path('yolov8n.pt')
     reid_model = Path("osnet_x0_25_msmt17.pt")
-    tracking_method = "ocsort"
-    imgsz = [640]
-    conf = 0.6
-    iou = 0.7
+    tracking_method = "bytetrack"
+    tracking_profile = "crowd"
+    imgsz = [960]
+    conf = 0.25
+    iou = 0.45
+    max_det = 300
     device = ''
     show = False
     save = True
@@ -128,6 +130,12 @@ class args:
     visualize_masked_frames = True
     included_box = [0.1, 0.2, -0.2, -0.1]
     save_csv_count = False
+    save_db = True
+    db_path = None
+    filter_small_trucks = True
+    truck_min_area_ratio = 0.02
+    truck_min_conf = 0.45
+    show_counting_line = True
 
 
 class Annotator_for_counting(Annotator):
@@ -195,6 +203,10 @@ class counter_YOLO(YOLO):
         
         self.count_record = []
         self.ids_set = set()
+        self._filter_small_trucks = getattr(args, 'filter_small_trucks', True)
+        self._truck_min_area_ratio = getattr(args, 'truck_min_area_ratio', 0.02)
+        self._truck_min_conf = getattr(args, 'truck_min_conf', 0.45)
+        self.counting_attributes['show_counting_line'] = getattr(args, 'show_counting_line', True)
 
         try:
             if args.counting_approach == "detection_only":
@@ -628,10 +640,14 @@ class counter_YOLO(YOLO):
         if bboxs.numel() > 0 and ids is not None:
             ids_ = torch.tensor([id_ not in self.ids_set for id_ in ids.numpy()], dtype=torch.bool)
             dist = self.distance_function(bbox=bboxs, intercept=intercept1, slope=slope1) < line_vicinity * torch.max(boxes.xywh[:, 2], boxes.xywh[:, 3])
-            indices = torch.nonzero(ids_ & dist)
+            counted_mask = ids_ & dist
+            indices = torch.nonzero(counted_mask)
             ids_to_keep_track = ids[indices]
             for id in ids_to_keep_track.view(-1):
                 self.ids_set.add(int(id))
+
+            self.ids_filtered = ids[counted_mask]
+            self.cls_filtered = boxes.cls[counted_mask].cpu().int()
                 
             cls = boxes.cls.cpu().int()
             cls = torch.eye(self.max_cls_index)[cls]
@@ -659,6 +675,8 @@ class counter_YOLO(YOLO):
         classes = boxes.cls.cpu().int()  # Class labels
     
         if bboxs.numel() > 0 and ids is not None:
+            recorded_ids = []
+            recorded_classes = []
             # Loop over each detection
             for center, obj_id, cls in zip(bboxs, ids, classes):
                 xC, yC = center.cpu().numpy()
@@ -685,6 +703,11 @@ class counter_YOLO(YOLO):
                             cls_one_hot[cls] = 1
                             self.count_per_class += cls_one_hot
                             self.counter += 1
+                            recorded_ids.append(obj_id)
+                            recorded_classes.append(cls)
+
+            self.ids_filtered = torch.tensor(recorded_ids)
+            self.cls_filtered = torch.tensor(recorded_classes)
     
     def count_track_line_crossing_vicinity(self, boxes, intercept1, slope1, line_vicinity, intercept2=None, slope2=None):
         """
@@ -708,6 +731,8 @@ class counter_YOLO(YOLO):
         classes = boxes.cls.cpu().int()  # Class labels
         
         if bboxs.numel() > 0 and ids is not None:
+            recorded_ids = []
+            recorded_classes = []
             # Loop over each detection
             for center, w, h, obj_id, cls in zip(bboxs, ws, hs, ids, classes):
                 xC, yC = center.cpu().numpy()
@@ -746,6 +771,11 @@ class counter_YOLO(YOLO):
                                 cls_one_hot[cls] = 1
                                 self.count_per_class += cls_one_hot
                                 self.counter += 1
+                                recorded_ids.append(obj_id)
+                                recorded_classes.append(cls)
+
+            self.ids_filtered = torch.tensor(recorded_ids)
+            self.cls_filtered = torch.tensor(recorded_classes)
     
     
         
@@ -834,6 +864,40 @@ class counter_YOLO(YOLO):
         """
         self.counting_function = counting_function
 
+    def format_count_per_class(self, count_per_class):
+        """O'qiladigan matn: bicycle:0, car:11, ..."""
+        labels = {1: 'bicycle', 2: 'car', 3: 'motorcycle', 5: 'bus', 7: 'truck'}
+        parts = []
+        for idx, name in labels.items():
+            if idx < len(count_per_class):
+                n = int(count_per_class[idx].item())
+                if n > 0:
+                    parts.append(f'{name}:{n}')
+        return ', '.join(parts) if parts else '0'
+
+    def filter_spurious_detections(self, i=0):
+        """Kichik/statik obyektlarni (musor quti → truck) filtrlash."""
+        if not self._filter_small_trucks:
+            return
+        boxes = self.predictor.results[i].boxes
+        if boxes is None or len(boxes) == 0:
+            return
+        h, w = self.predictor.results[i].orig_shape[:2]
+        frame_area = h * w
+        keep = []
+        for j in range(len(boxes)):
+            cls = int(boxes.cls[j])
+            if cls == 7:
+                wh = boxes.xywh[j]
+                area = float(wh[2] * wh[3])
+                if area / frame_area < self._truck_min_area_ratio:
+                    continue
+                if float(boxes.conf[j]) < self._truck_min_conf:
+                    continue
+            keep.append(j)
+        if len(keep) < len(boxes):
+            self.predictor.results[i].boxes = boxes[keep]
+
     def run_counting(self, i=0):
         """
         Count the number of vehicles in a video scene (or in a batch of video scenes).
@@ -841,6 +905,7 @@ class counter_YOLO(YOLO):
         Args:
             i: The index of the video scene in the batch to consider. If you are only using one scene video, please assign 0 to "i."
         """
+        self.filter_spurious_detections(i)
         line_vicinity = self.counting_attributes["line_vicinity"]
         intercept1, slope1 = self.counting_attributes["intercept_line1"], self.counting_attributes["slope1"]
         intercept2, slope2 = self.counting_attributes["intercept_line2"], self.counting_attributes["slope2"]
@@ -977,17 +1042,23 @@ class counter_YOLO(YOLO):
                 label = (f'{name} {conf:.2f}' if conf else name) if labels else None
                 annotator.box_label(d.xyxy.squeeze(), label, color=colors(c, True))
 
-        annotator.text([10, 400], f"counter : {counter}", txt_color=(255, 255, 255))
-        annotator.text([10, 200], f"count per class : {count_per_class}", txt_color=(255, 255, 255))
+        h, _w = self.predictor.results[idx].orig_shape[:2]
+        line_h = 32
+        margin = 12
+        y_bottom = h - margin
+        per_class_text = self.format_count_per_class(count_per_class)
+        annotator.text([10, y_bottom - line_h], f"count per class: {per_class_text}", txt_color=(255, 255, 255))
+        annotator.text([10, y_bottom], f"counter: {counter}", txt_color=(255, 255, 255))
 
         if pred_probs is not None and show_probs:
             text = ',\n'.join(f'{names[j] if names else j} {pred_probs.data[j]:.2f}' for j in pred_probs.top5)
             x = round(self.predictor.results[idx].orig_shape[0] * 0.03)
             annotator.text([x, x], text, txt_color=(255, 255, 255))
 
-        annotator.draw_line_with_two_points(line_point11, line_point12)
-        if self.counting_attributes["counting_approach"] == "tracking_with_two_lines":
-            annotator.draw_line_with_two_points(line_point21, line_point22)
+        if self.counting_attributes.get('show_counting_line', True):
+            annotator.draw_line_with_two_points(line_point11, line_point12)
+            if self.counting_attributes["counting_approach"] == "tracking_with_two_lines":
+                annotator.draw_line_with_two_points(line_point21, line_point22)
         
         return annotator.result()
 

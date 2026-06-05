@@ -1,0 +1,13 @@
+# Fine-tuning: dataset papkangizni shu yerda ko'rsating (YOLO format)
+# Masalan: path: /Users/you/datasets/traffic_vehicles
+
+path: /home/anvarjon/Desktop/vehicle-counting-smart-sensor-v1./vehicle-counting-smart-sensor-v1/dataset
+train: images/train
+val: images/val
+
+names:
+  0: bicycle
+  1: car
+  2: motorcycle
+  3: bus
+  4: truck

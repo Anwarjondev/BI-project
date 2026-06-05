@@ -1,0 +1,87 @@
+# =======================
+# Python
+# =======================
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg-link
+pip-wheel-metadata/
+
+# =======================
+# Virtual environments
+# =======================
+.venv/
+venv/
+ENV/
+env/
+.env
+vehicle_counter/   # this is a venv (contains pyvenv.cfg + site-packages)
+
+# =======================
+# Jupyter Notebooks
+# =======================
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# =======================
+# ML / Model weights (large files)
+# =======================
+*.pt
+*.pth
+*.onnx
+*.engine
+*.tflite
+*.pb
+*.h5
+
+# =======================
+# Large media / video files
+# =======================
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.wmv
+
+# =======================
+# Training & experiment runs
+# =======================
+runs/
+
+# =======================
+# Logs
+# =======================
+*.log
+logs/
+
+# =======================
+# OS / IDE
+# =======================
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# =======================
+# Dataset (large, version separately)
+# =======================
+# Comment out if you want to include dataset
+# dataset/
+
+# =======================
+# Misc
+# =======================
+*.tmp
+*.bak
+*.orig
+git

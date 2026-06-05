@@ -14,6 +14,13 @@ from boxmot.utils.checks import TestRequirements
 # __tr.check_packages((local_path,))
 
 from counting.count import counter_YOLO
+from counting.storage import (
+    append_run_summary,
+    append_vehicle_observations,
+    initialize_vehicle_database,
+    resolve_vehicle_db_path,
+)
+from counting.tune_config import get_tracking_config_path
 
 from ultralytics.utils import LOGGER , ops , colorstr
 
@@ -23,6 +30,7 @@ import csv
 import time
 import os
 from datetime import datetime
+import json
 
 
 
@@ -40,11 +48,10 @@ def on_predict_start(predictor, persist=False):
     assert predictor.custom_args.tracking_method in TRACKERS, \
         f"'{predictor.custom_args.tracking_method}' is not supported. Supported ones are {TRACKERS}"
 
-    tracking_config = \
-        ROOT /\
-        'boxmot' /\
-        'configs' /\
-        (predictor.custom_args.tracking_method + '.yaml')
+    profile = getattr(predictor.custom_args, 'tracking_profile', None)
+    tracking_config = get_tracking_config_path(
+        predictor.custom_args.tracking_method, profile
+    )
     trackers = []
     for i in range(predictor.dataset.bs):
         tracker = create_tracker(
@@ -87,7 +94,8 @@ def run(args):
         classes=args.classes,
         imgsz=args.imgsz,
         vid_stride=args.vid_stride,
-        line_width=args.line_width
+        line_width=args.line_width,
+        max_det=getattr(args, 'max_det', 300),
     )
 
     counter_yolo.add_callback('on_predict_start', partial(on_predict_start, persist=True))
@@ -110,6 +118,12 @@ def run(args):
 
     counter_yolo.predictor.seen, counter_yolo.predictor.windows, counter_yolo.predictor.batch, profilers = 0, [], None, (ops.Profile(), ops.Profile(), ops.Profile(), ops.Profile(), ops.Profile())
     counter_yolo.predictor.run_callbacks('on_predict_start')
+
+    vehicle_db_path = initialize_vehicle_database(
+        resolve_vehicle_db_path(args, counter_yolo.predictor.save_dir)
+    )
+
+    first_frame_epoch = 569030400000
         
     for batch in counter_yolo.predictor.dataset:
         counter_yolo.predictor.run_callbacks('on_predict_batch_start')
@@ -139,7 +153,40 @@ def run(args):
                 'tracking': profilers[3].dt * 1E3 / n,
                 'counting': profilers[4].dt * 1E3 / n}
 
+            if vehicle_db_path is not None and len(counter_yolo.ids_filtered) > 0 and len(counter_yolo.cls_filtered) > 0:
+                current_time = (counter_yolo.frame_number / counter_yolo.video_attributes["frame_rate"]) * 1000 + first_frame_epoch
+                created_at = datetime.utcnow().isoformat() + "Z"
+                rows = [
+                    (
+                        args.name,
+                        args.source,
+                        args.counting_approach,
+                        int(counter_yolo.frame_number),
+                        float(current_time),
+                        int(vehicle_id),
+                        counter_yolo.counting_attributes["index_to_label"][str(cls_index.item())],
+                        created_at,
+                    )
+                    for vehicle_id, cls_index in zip(counter_yolo.ids_filtered, counter_yolo.cls_filtered)
+                ]
+                append_vehicle_observations(vehicle_db_path, rows)
+
         counter_yolo.predictor.run_callbacks('on_predict_batch_end')
 
+
+    if vehicle_db_path is not None:
+        count_per_class_json = json.dumps({
+            label: int(counter_yolo.count_per_class[int(index)].item())
+            for index, label in counter_yolo.counting_attributes["index_to_label"].items()
+            if int(counter_yolo.count_per_class[int(index)].item()) > 0
+        })
+        append_run_summary(
+            vehicle_db_path,
+            args.name,
+            args.source,
+            args.counting_approach,
+            int(counter_yolo.counter.item() if hasattr(counter_yolo.counter, 'item') else counter_yolo.counter),
+            count_per_class_json,
+        )
 
     return counter_yolo , profilers

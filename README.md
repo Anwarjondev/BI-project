@@ -258,6 +258,24 @@ Refer to the following NVIDIA forum for compatible PyTorch and TorchVision Wheel
 Download the following files:
 - PyTorch Wheel: `torch-2.3.0-cp310-cp310-linux_aarch64.whl`
 - TorchVision Wheel: `torchvision-0.18.0a0+6043bc2-cp310-cp310-linux_aarch64.whl`
+
+## 1.5. Ask Questions in Natural Language
+
+The project now includes a chatbot that reads the saved SQLite database and answers questions about vehicle counts, including date-based questions such as "yesterday how many vehicles passed?"
+
+Set your Gemini API key before starting the chatbot:
+
+```bash
+export GEMINI_API_KEY="your_api_key_here"
+```
+
+Then start the chatbot from the project root:
+
+```bash
+python -m counting.chatbot --db runs/count/car/vehicle_counts.db
+```
+
+If you omit `--db`, the chatbot uses the newest `runs/count/**/vehicle_counts.db` file it can find. If the API key is not set, it still answers using the database and a local fallback response.
 - These files are compatible with JetPack 6.1, Ubuntu 22.04, CUDA 12.6, and Jetson Linux L4T R36.4.
 
 If these versions do not work, refer back to the forum for other compatible versions. If no prebuilt versions are suitable, you can build PyTorch and TorchVision from source by using these repositories:
@@ -395,3 +413,27 @@ print(args.__doc__)
                                    This point is 10% of the width and 20% of the height.
                                  - The last two values (-0.2, -0.1) represent the BOTTOM-RIGHT point of the included rectangle after masking. 
                                    This point is 80% of the width and 90% of the height.
+
+
+
+
+sqlite3 -cmd ".headers on" -cmd ".mode column" runs/count/live/vehicle_counts.db "SELECT * FROM vehicle_observations LIMIT 20;"
+
+
+bash scripts/run_live.sh
+
+
+
+
+python -m counting.chatbot "yesterday how many vehicles passed?" --db runs/count/live/vehicle_counts.db
+
+python -m counting.chatbot --db runs/count/live/vehicle_counts.db
+# then type questions like: yesterday how many vehicles passed?
+
+To open the browser chat UI instead of the terminal loop, run:
+
+```bash
+python -m counting.chatbot --ui --db runs/count/live/vehicle_counts.db
+```
+
+The command starts a local web server and opens your browser automatically.

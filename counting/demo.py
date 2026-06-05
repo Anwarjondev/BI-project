@@ -1,11 +1,31 @@
 import time
+import sys
+import os
+from pathlib import Path
 
-from counting.run_count import run
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+VENV_PYTHON = PROJECT_ROOT / ".venv" / "bin" / "python"
+
+if not VENV_PYTHON.exists():
+    raise RuntimeError(
+        f"Missing project virtual environment at {VENV_PYTHON}. Run the demo with the workspace venv or create it first."
+    )
+
+try:
+    import torch  # noqa: F401
+except ModuleNotFoundError:
+    os.execv(str(VENV_PYTHON), [str(VENV_PYTHON), str(Path(__file__).resolve())])
+
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from counting.run_count_exp import run
 from counting.count import args
+from counting.tune_config import apply_preset
 
+apply_preset(args, "crowded")
 
-args.source = "kech.mp4"
-args.name = "kech"
+args.source = "counting/car.mp4"
+args.name = "car"
 args.project = "runs/count"
 
 args.vid_stride = 1
@@ -21,11 +41,13 @@ args.line_vicinity = 1.5
 #args.line_point22 = (0.7, 1.0)
 
 args.use_mask = False
+args.show_counting_line = False
 
 args.save = True
+args.save_db = True
 
 ti = time.time()
-counter_yolo , profilers , results  = run(args)
+counter_yolo , profilers = run(args)
 tf = time.time()
 
 print(f"The total time required to process the whole program is: {tf-ti}s.")

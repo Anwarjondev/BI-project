@@ -564,7 +564,7 @@ def torch_safe_load(weight):
                 'ultralytics.yolo.utils': 'ultralytics.utils',
                 'ultralytics.yolo.v8': 'ultralytics.models.yolo',
                 'ultralytics.yolo.data': 'ultralytics.data'}):  # for legacy 8.0 Classify and Pose models
-            return torch.load(file, map_location='cpu'), file  # load
+            return _torch_load_checkpoint(file), file  # load
 
     except ModuleNotFoundError as e:  # e.name is missing module name
         if e.name == 'models':
@@ -580,7 +580,15 @@ def torch_safe_load(weight):
                        f"run a command with an official YOLOv8 model, i.e. 'yolo predict model=yolov8n.pt'")
         check_requirements(e.name)  # install missing module
 
-        return torch.load(file, map_location='cpu'), file  # load
+        return _torch_load_checkpoint(file), file  # load
+
+
+def _torch_load_checkpoint(file):
+    """Load a trusted Ultralytics checkpoint (PyTorch 2.6+ defaults to weights_only=True)."""
+    try:
+        return torch.load(file, map_location='cpu', weights_only=False)
+    except TypeError:
+        return torch.load(file, map_location='cpu')
 
 
 def attempt_load_weights(weights, device=None, inplace=True, fuse=False):

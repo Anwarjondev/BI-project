@@ -1,0 +1,6 @@
+# ByteTrack — zich oqimda yaxshi; det_thresh model conf bilan bir xil bo'lishi kerak
+track_thresh: 0.25
+track_buffer: 60
+match_thresh: 0.7
+frame_rate: 30
+conf_thres: 0.25
